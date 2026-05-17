@@ -1,23 +1,30 @@
-# Use an official Node.js runtime as the base image
-FROM node:16
-
-# Set the working directory to /app
+# Stage 1: Build Stage (Compiles TypeScript to JavaScript)
+FROM node:18-alpine AS builder
 WORKDIR /app
 
-# Copy the package.json and package-lock.json to install dependencies
+# Copy dependency manifests first to leverage Docker caching layers
 COPY package*.json ./
+RUN npm ci
 
-# Install dependencies
-RUN npm install
-
-# Copy the rest of the application code
+# Copy the rest of the backend source files
 COPY . .
 
-# Run TypeScript build to generate the dist folder
-RUN npm run build  # Make sure this command generates the dist folder
+# Compile TypeScript files into the dist/ directory
+RUN npm run build
 
-# Expose the backend port
-EXPOSE 5000
+# Stage 2: Production Stage (Creates the lightweight runner container)
+FROM node:18-alpine
+WORKDIR /app
 
-# Start the server
+# Install ONLY production dependencies to keep the image minimal and secure
+COPY package*.json ./
+RUN npm ci --only-production
+
+# Copy the compiled files from the builder stage
+COPY --from-builder /app/dist ./dist
+
+# Align execution port with lab requirements
+EXPOSE 3001
+
+# Run the compiled server.js file from the dist directory
 CMD ["node", "dist/server.js"]
